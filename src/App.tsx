@@ -116,7 +116,6 @@ export default function App() {
     }
   }, []);
 
-  const [catalogNotice, setCatalogNotice] = useState<string | null>(null);
 
   const loadPopular = useCallback(async () => {
     setLoadingPopular(true);
@@ -126,7 +125,6 @@ export default function App() {
       const data = (await resp.json()) as {
         tracks?: Track[];
         source?: string;
-        notice?: string;
         error?: string;
       };
       if (!resp.ok) {
@@ -135,7 +133,6 @@ export default function App() {
       } else {
         setPopularTracks(data.tracks || []);
         setPopularSource(data.source || 'spotify_popular');
-        if (data.notice) setCatalogNotice(data.notice);
       }
     } catch {
       setPopularError('Unable to reach server.');
@@ -178,13 +175,12 @@ export default function App() {
       const resp = await fetch(`/api/spotify/category/${encodeURIComponent(genre.id)}/tracks`, {
         credentials: 'include',
       });
-      const data = (await resp.json()) as { tracks?: Track[]; notice?: string; error?: string };
+      const data = (await resp.json()) as { tracks?: Track[]; error?: string };
       if (!resp.ok) {
         setGenreError(data.error || 'Could not load tracks for this genre.');
         setGenreTracks([]);
       } else {
         setGenreTracks(data.tracks || []);
-        if (data.notice) setCatalogNotice(data.notice);
       }
     } catch {
       setGenreError('Unable to reach server.');
@@ -203,7 +199,7 @@ export default function App() {
       setSearchError(null);
       try {
         const resp = await fetch(
-          `/api/spotify/search?q=${encodeURIComponent(q)}&limit=24${autoPlayFirst ? '&spotifyOnly=1' : ''}`,
+          `/api/spotify/search?q=${encodeURIComponent(q)}&limit=24&spotifyOnly=1`,
           { credentials: 'include' },
         );
         const data = (await resp.json()) as {
@@ -226,8 +222,8 @@ export default function App() {
           const firstTrack = tracks[0];
           setQueue(tracks);
           setCurrentTrack(firstTrack);
-          setIsPlaying(true);
-          setPlaybackNote(null);
+          setIsPlaying(false);
+          setPlaybackNote('Opening this Spotify track…');
 
           // Interpreter requests must resolve to a real Spotify track, never an
           // unrelated public-catalog preview. Refresh the session before playback.
@@ -246,15 +242,20 @@ export default function App() {
                   setPlaybackNote(playData.error || 'Spotify could not start playback.');
                 } else if (playData.reason) {
                   setPlaybackNote(playData.reason);
+                } else {
+                  setIsPlaying(true);
+                  setPlaybackNote('');
                 }
               } catch {
                 setPlaybackNote('Could not reach Spotify playback. Check your connection and active Spotify device.');
               }
             } else {
-              setPlaybackNote('Spotify is not connected in this browser session. Please reconnect Spotify.');
+              setIsPlaying(false);
+              setPlaybackNote('Spotify is not connected. Connect from the top bar.');
             }
           } else if (autoPlayFirst) {
-            setPlaybackNote('Spotify did not return a playable Spotify track for this request. Please try the artist or song name again.');
+            setIsPlaying(false);
+            setPlaybackNote('Spotify did not return a playable Spotify track for this request.');
           }
         }
         return tracks;
@@ -510,28 +511,6 @@ export default function App() {
           </div>
         )}
 
-        {catalogNotice && !setupError && (
-          <div className="mb-8">
-            <SetupNotice
-              title="Playing live previews from open catalog"
-              message={catalogNotice}
-              missingSecrets={[]}
-              onDismiss={() => setCatalogNotice(null)}
-            />
-          </div>
-        )}
-
-        {authStatus && !authStatus.spotifyConfigured && !setupError && !catalogNotice && (
-          <div className="mb-8">
-            <SetupNotice
-              title="Spotify optional — live music previews are active"
-              message="SoundBox is playing live previews right now. Add Spotify Developer credentials (on a Spotify Premium app owner account) anytime to sync your personal Spotify library and Spotify Connect playback."
-              missingSecrets={['SPOTIFY_CLIENT_ID', 'SPOTIFY_CLIENT_SECRET']}
-              showCallbackUrl
-              redirectUri={authStatus?.redirectUri}
-            />
-          </div>
-        )}
 
         {/* ==================== DISCOVER VIEW ==================== */}
         {activeView === 'discover' && (
