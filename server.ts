@@ -1,12 +1,10 @@
 import path from 'node:path';
-import { readFile } from 'node:fs/promises';
 import dotenv from 'dotenv';
 import { App } from '@tinyhttp/app';
 import { json } from 'milliparsec';
 import { cookieParser } from '@tinyhttp/cookie-parser';
 import { serialize } from '@tinyhttp/cookie';
 import sirv from 'sirv';
-import cookieParser from 'cookie-parser';
 import { GoogleGenAI } from '@google/genai';
 import {
   SESSION_COOKIE_NAME,
@@ -53,7 +51,7 @@ const ai = new GoogleGenAI({
 });
 
 const app = new App();
-app.use(json());
+app.use(json({ limit: '12mb' }));
 app.use(cookieParser());
 
 const BASE_COOKIE_OPTIONS = {
@@ -144,7 +142,7 @@ app.get('/api/auth/url', (_req, res) => {
   res.json({ url: `${SPOTIFY_AUTHORIZE_URL}?${params.toString()}` });
 });
 
-app.get(['/auth/callback', '/auth/callback/'], async (req, res) => {
+app.get(['/auth/callback', '/auth/callback/', '/api/auth/callback', '/api/auth/callback/'], async (req, res) => {
   const error = typeof req.query['error'] === 'string' ? req.query['error'] : undefined;
   const code = typeof req.query['code'] === 'string' ? req.query['code'] : undefined;
   const state = typeof req.query['state'] === 'string' ? req.query['state'] : undefined;
@@ -207,7 +205,7 @@ app.get(['/auth/callback', '/auth/callback/'], async (req, res) => {
 
 app.get('/api/auth/status', async (req, res) => {
   const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
-  const userToken = await getUserAccessToken(sid);
+  const userToken = await getUserAccessToken(sid, (value) => setCookie(res, SESSION_COOKIE_NAME, value, { ...BASE_COOKIE_OPTIONS, maxAge: 7 * 24 * 60 * 60 * 1000 }));
   let profile: { id: string; displayName: string; product?: string; avatar?: string } | null = null;
 
   if (userToken) {
@@ -273,7 +271,7 @@ app.get('/api/spotify/category/:id/tracks', async (req, res) => {
   if (isSpotifyConfigured() && !isSpotifyPremiumBlocked()) {
     try {
       const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
-      const { token } = await getBestSpotifyToken(sid);
+      const { token } = await getBestSpotifyToken(sid, (value) => setCookie(res, SESSION_COOKIE_NAME, value, { ...BASE_COOKIE_OPTIONS, maxAge: 7 * 24 * 60 * 60 * 1000 }));
       const params = new URLSearchParams({
         q: category.query,
         type: 'track',
@@ -401,7 +399,7 @@ app.get('/api/spotify/popular', async (req, res) => {
   if (isSpotifyConfigured() && !isSpotifyPremiumBlocked()) {
     try {
       const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
-      const { token, isUser } = await getBestSpotifyToken(sid);
+      const { token, isUser } = await getBestSpotifyToken(sid, (value) => setCookie(res, SESSION_COOKIE_NAME, value, { ...BASE_COOKIE_OPTIONS, maxAge: 7 * 24 * 60 * 60 * 1000 }));
 
       if (isUser) {
         try {
@@ -823,13 +821,13 @@ async function startServer() {
       server: { middlewareMode: true },
       appType: 'spa',
     });
-    app.use(vite.middlewares);
+    app.use(vite.middlewares as any);
   } else {
     const distPath = path.resolve('dist');
-    app.use(sirv(distPath, { single: true, dev: false }));
+    app.use(sirv(distPath, { single: true, dev: false }) as any);
   }
 
-  app.listen(port, '0.0.0.0', () => {
+  app.listen(port, () => {
     console.log(`SoundBox server listening on http://0.0.0.0:${port}`);
   });
 }
