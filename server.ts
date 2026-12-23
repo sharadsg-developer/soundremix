@@ -829,14 +829,14 @@ async function startServer() {
       appType: 'spa',
     });
     app.use(vite.middlewares as any);
+  } else {
+    app.use(sirv(path.resolve('dist'), { single: true, dev: false }) as any);
   }
 
   app.listen(port, () => {
     console.log(`SoundBox server listening on http://0.0.0.0:${port}`);
   });
 }
-
-app.use(sirv(path.resolve('dist'), { single: true, dev: false }) as any);
 
 if (process.env['VERCEL'] !== '1') {
   startServer();
