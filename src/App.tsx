@@ -87,6 +87,7 @@ export default function App() {
   const [interpreterHistory, setInterpreterHistory] = useState<InterpreterTurn[]>([]);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const interpreterPlaybackFeedbackRef = useRef<string | null>(null);
 
   const favoriteIds = useMemo(() => new Set(favorites.map((t) => t.id)), [favorites]);
 
@@ -193,6 +194,7 @@ export default function App() {
     async (rawQuery: string, autoPlayFirst = false): Promise<Track[]> => {
       const q = rawQuery.trim();
       if (!q) return [];
+      if (autoPlayFirst) interpreterPlaybackFeedbackRef.current = null;
       setSearchQuery(q);
       setSearchInput(q);
       setLoadingSearch(true);
@@ -221,7 +223,7 @@ export default function App() {
           setQueue(tracks);
           setCurrentTrack(firstTrack);
           setIsPlaying(false);
-          setPlaybackNote('Opening this Spotify track…');
+          setPlaybackNote('Checking Spotify playback…');
 
           // Interpreter requests must resolve to a real Spotify track, never an
           // unrelated public-catalog preview. Refresh the session before playback.
@@ -237,23 +239,33 @@ export default function App() {
                 });
                 const playData = (await playResp.json()) as { mode?: string; reason?: string; error?: string };
                 if (!playResp.ok) {
+                  setIsPlaying(false);
                   setPlaybackNote(playData.error || 'Spotify could not start playback.');
-                } else if (playData.reason) {
-                  setPlaybackNote(playData.reason);
-                } else {
+                  interpreterPlaybackFeedbackRef.current = 'I found the track, but Spotify could not start playback. Please press Play in the Spotify player at the bottom of the screen.';
+                } else if (playData.mode === 'spotify_connect') {
                   setIsPlaying(true);
-                  setPlaybackNote('');
+                  setPlaybackNote('Spotify Connect started playback.');
+                  interpreterPlaybackFeedbackRef.current = 'Spotify has started playing the selected track.';
+                } else {
+                  setIsPlaying(false);
+                  const reason = playData.reason || 'Spotify needs you to press Play in its embedded player.';
+                  setPlaybackNote(reason);
+                  interpreterPlaybackFeedbackRef.current = 'I found a matching Spotify track, but Spotify has not started playing it yet. Please press Play in the Spotify player at the bottom of the screen.';
                 }
               } catch {
+                setIsPlaying(false);
                 setPlaybackNote('Could not reach Spotify playback. Check your connection and active Spotify device.');
+                interpreterPlaybackFeedbackRef.current = 'I found the track, but could not start Spotify playback. Please try the Play button in the Spotify player below.';
               }
             } else {
               setIsPlaying(false);
               setPlaybackNote('Spotify is not connected. Connect from the top bar.');
+              interpreterPlaybackFeedbackRef.current = 'Spotify is not connected yet, so I cannot play this song.';
             }
           } else if (autoPlayFirst) {
             setIsPlaying(false);
             setPlaybackNote('Spotify did not return a playable Spotify track for this request.');
+            interpreterPlaybackFeedbackRef.current = 'Spotify did not return a playable track, so nothing has started playing.';
           }
         }
         return tracks;
@@ -385,10 +397,10 @@ export default function App() {
             // Never leave a failed Spotify-only search hidden on the interpreter page.
             setActiveView('discover');
             if (results.length === 0) {
-              // Keep the interpreter's reply in the user's selected language.
-              // Spotify search errors are shown on Discover; do not replace speech
-              // with a hard-coded English sentence.
-              return;
+              return 'Spotify did not find a playable matching track. Nothing has started playing.';
+            }
+            if (interpreterPlaybackFeedbackRef.current) {
+              return interpreterPlaybackFeedbackRef.current;
             }
           }
           break;
