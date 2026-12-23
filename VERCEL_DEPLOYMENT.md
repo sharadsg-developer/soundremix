@@ -7,7 +7,7 @@
 - Output directory: `dist`
 - Node.js: 22.x (22.12 or newer)
 
-The API is served by the catch-all Node.js Function in `api/[...path].ts`. Tinyhttp dispatches the existing API routes; Express is not used. Vercel serves the Vite build as static files and rewrites client-side routes to `index.html`.
+The API is served by one Node.js Function in `api/index.ts`. Vercel rewrites API requests and the Spotify OAuth callback to that function, which restores the original request path before Tinyhttp dispatches the existing routes. Express is not used. Vercel serves the Vite build as static files and rewrites client-side routes to `index.html`.
 
 ## Environment variables
 
