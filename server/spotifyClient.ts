@@ -173,7 +173,7 @@ export async function getClientCredentialsToken(): Promise<string> {
   return data.access_token;
 }
 
-export async function getUserAccessToken(sessionId: string | undefined): Promise<string | null> {
+export async function getUserAccessToken(sessionId: string | undefined, onSessionUpdate?: (cookieValue: string) => void): Promise<string | null> {
   if (!sessionId) return null;
   const entry = getSessionEntry(sessionId);
   if (!entry) return null;
@@ -204,11 +204,12 @@ export async function getUserAccessToken(sessionId: string | undefined): Promise
       expires_in: number;
       refresh_token?: string;
     };
-    saveSessionEntry(sessionId, {
+    const refreshedCookie = saveSessionEntry(sessionId, {
       accessToken: data.access_token,
       refreshToken: data.refresh_token || entry.refreshToken,
       tokenExpiresAt: Date.now() + data.expires_in * 1000,
     });
+    onSessionUpdate?.(refreshedCookie);
     return data.access_token;
   } catch {
     return null;
@@ -217,8 +218,9 @@ export async function getUserAccessToken(sessionId: string | undefined): Promise
 
 export async function getBestSpotifyToken(
   sessionId: string | undefined,
+  onSessionUpdate?: (cookieValue: string) => void,
 ): Promise<{ token: string; isUser: boolean }> {
-  const userToken = await getUserAccessToken(sessionId);
+  const userToken = await getUserAccessToken(sessionId, onSessionUpdate);
   if (userToken) {
     return { token: userToken, isUser: true };
   }
