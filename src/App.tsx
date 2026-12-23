@@ -385,7 +385,10 @@ export default function App() {
             // Never leave a failed Spotify-only search hidden on the interpreter page.
             setActiveView('discover');
             if (results.length === 0) {
-              return 'I could not retrieve any matching tracks from Spotify. Please check the search message on the Discover page; I have not substituted music from another service.';
+              // Keep the interpreter's reply in the user's selected language.
+              // Spotify search errors are shown on Discover; do not replace speech
+              // with a hard-coded English sentence.
+              return;
             }
           }
           break;
