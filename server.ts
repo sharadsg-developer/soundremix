@@ -233,7 +233,6 @@ app.get('/api/auth/status', async (req, res) => {
     connected: Boolean(userToken),
     profile,
     spotifyConfigured: isSpotifyConfigured(),
-    spotifyPremiumRequired: isSpotifyPremiumBlocked(),
     elevenLabsConfigured: isElevenLabsConfigured(),
     geminiConfigured: isGeminiConfigured(),
     ...getCallbackUrls(),
