@@ -205,7 +205,6 @@ export default function App() {
         const data = (await resp.json()) as {
           tracks?: Track[];
           artists?: ArtistItem[];
-          notice?: string;
           error?: string;
         };
         if (!resp.ok) {
@@ -214,7 +213,6 @@ export default function App() {
           setSearchArtists([]);
           return [];
         }
-        if (data.notice) setCatalogNotice(data.notice);
         const tracks = data.tracks || [];
         setSearchTracks(tracks);
         setSearchArtists(data.artists || []);
