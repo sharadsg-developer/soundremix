@@ -273,6 +273,7 @@ app.get('/api/spotify/category/:id/tracks', async (req, res) => {
     return;
   }
 
+  const spotifyOnly = req.query['spotifyOnly'] === '1';
   let spotifyNotice: string | undefined;
 
   if (isSpotifyConfigured() && !isSpotifyPremiumBlocked()) {
@@ -378,7 +379,17 @@ app.get('/api/spotify/search', async (req, res) => {
     }
   } else if (isSpotifyPremiumBlocked()) {
     spotifyNotice =
-      'Spotify requires an active Premium subscription on the app owner account. Showing playable live previews from the open catalog instead.';
+      'Spotify Web API search is temporarily blocked. Reconnect or try again later.';
+  }
+
+  if (spotifyOnly) {
+    res.status(503).json({
+      error: spotifyNotice || 'Spotify search is unavailable. The interpreter will not substitute tracks from another music service.',
+      tracks: [],
+      artists: [],
+      provider: 'spotify',
+    });
+    return;
   }
 
   try {
@@ -748,16 +759,18 @@ app.post('/api/interpreter/command', async (req, res) => {
   try {
     const interaction = await ai.interactions.create({
       model: 'gemini-helium',
-      system_instruction: `You are SoundBox's multilingual voice music interpreter.
-Users speak to you over Bluetooth headphones in their local language (${languageName}, locale ${languageCode}).
-Interpret their command and map it to one music action.
+      system_instruction: `You are SoundRemix's multilingual music interpreter. Accept typed text and transcribed speech in any supported language (${languageName}, locale ${languageCode}). Understand the meaning, then map the instruction to one music action. The app must play music from the user's connected Spotify account; never suggest another music service or invent a track.
 Available genre categories: ${categorySummary}.
 Currently playing track: ${currentTrack}.
 
 Rules:
 - Always write responseText warmly and naturally in ${languageName} (keep it concise, 1-2 short spoken sentences suitable for ElevenLabs text-to-speech).
 - Provide englishTranslation with the clear English meaning of responseText.
-- For "play_search", output a concise Spotify search query in "query" (English or native artist/title keywords that work best on Spotify).
+- For ANY request to play a song, songs by an artist, or music, choose action "play_search".
+- Preserve the exact artist or song identity in query. Prefer the artist's canonical name plus any title the user supplied; do not replace the requested artist with a similar artist, genre, cover, or unrelated popular track.
+- Example: Marathi "मला किशोर कुमार यांचं गाणं लाव" means play a Kishore Kumar song: action="play_search", query="Kishore Kumar".
+- If the user names only an artist, search that artist and let Spotify results provide tracks by that artist.
+- Never return "unknown" for a clear request to play music. If the requested artist/song cannot be identified, ask a concise clarification in responseText.
 - For "open_category", pick the closest exact categoryId from the available list.
 - For playback controls ("pause", "resume", "next", "previous", "volume_up", "volume_down", "play_popular"), leave query/categoryId empty.`,
       input: `User instruction (${languageName}): "${transcript}"`,
