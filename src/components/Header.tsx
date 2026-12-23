@@ -75,7 +75,7 @@ export function Header({
     setConnecting(true);
     try {
       const resp = await fetch('/api/auth/url', { credentials: 'include' });
-      const data = (await resp.json()) as { url?: string; error?: string };
+      const data = (await resp.json()) as { url?: string; redirectUri?: string; error?: string };
       if (!resp.ok || !data.url) {
         setConnecting(false);
         onShowSetupError(
@@ -83,6 +83,20 @@ export function Header({
             'Add SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET in Settings > Secrets to connect Spotify.',
         );
         return;
+      }
+
+      // Spotify cookies belong to the exact callback host. If the app is open
+      // on a Vercel preview URL while OAuth redirects to the production host,
+      // the preview cannot read the session cookie and postMessage is rejected.
+      // Move the user to the canonical callback origin before starting OAuth.
+      if (data.redirectUri) {
+        const callbackOrigin = new URL(data.redirectUri).origin;
+        if (callbackOrigin !== window.location.origin) {
+          setConnecting(false);
+          onShowSetupError('Opening the official SoundRemix address so Spotify can connect to the same website session.');
+          window.location.assign(callbackOrigin);
+          return;
+        }
       }
 
       const popup = window.open(data.url, 'spotify_oauth_popup', 'width=560,height=700');
