@@ -359,7 +359,7 @@ export function InterpreterConsole({
           query: data.query,
           categoryId: data.categoryId,
           responseText: finalResponseText,
-          englishTranslation: actionFeedback ? 'Spotify did not return matching tracks; see the Discover page for the search error.' : data.englishTranslation,
+          englishTranslation: data.englishTranslation,
           voiceEngine,
         });
       } catch (err: any) {
