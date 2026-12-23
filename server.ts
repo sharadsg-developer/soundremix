@@ -336,8 +336,13 @@ app.get('/api/spotify/popular', async (req, res) => {
   } catch (err: any) {
     console.error('Spotify popular error:', err?.message || err);
     const status = typeof err?.status === 'number' ? err.status : 502;
+    // Return Spotify's own safe error text (never the bearer token) so a 403
+    // can be distinguished from a missing scope, app restriction, or policy block.
+    const providerMessage = String(err?.message || '')
+      .replace(/^Spotify API \\d+:\\s*/, '')
+      .slice(0, 500);
     res.status(status >= 400 && status <= 599 ? status : 502).json({
-      error: `Spotify could not load popular tracks (API error ${status}). Please check the Spotify connection and try again.`,
+      error: `Spotify popular request failed (${status}): ${providerMessage || 'No provider details returned.'}`,
       tracks: [],
       provider: 'spotify',
     });
