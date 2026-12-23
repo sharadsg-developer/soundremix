@@ -191,7 +191,7 @@ export default function App() {
   }, []);
 
   const runSearch = useCallback(
-    async (rawQuery: string, autoPlayFirst = false): Promise<Track[]> => {
+    async (rawQuery: string, autoPlayFirst = false, allowCatalogFallback = false): Promise<Track[]> => {
       const q = rawQuery.trim();
       if (!q) return [];
       if (autoPlayFirst) interpreterPlaybackFeedbackRef.current = null;
@@ -201,7 +201,7 @@ export default function App() {
       setSearchError(null);
       try {
         const resp = await fetch(
-          `/api/spotify/search?q=${encodeURIComponent(q)}&limit=24&spotifyOnly=1`,
+          `/api/spotify/search?q=${encodeURIComponent(q)}&limit=24${allowCatalogFallback ? '&catalogFallback=1' : ''}`,
           { credentials: 'include' },
         );
         const data = (await resp.json()) as {
@@ -225,9 +225,18 @@ export default function App() {
           setIsPlaying(false);
           setPlaybackNote('Checking Spotify playback…');
 
-          // Interpreter requests must resolve to a real Spotify track, never an
-          // unrelated public-catalog preview. Refresh the session before playback.
-          if (firstTrack.uri.startsWith('spotify:track:')) {
+          // Public catalog results are a temporary interpreter fallback while
+          // Spotify app-owner Premium access is unavailable. Never send catalog
+          // identifiers to Spotify playback endpoints.
+          if (firstTrack.uri.startsWith('catalog:track:')) {
+            setIsPlaying(false);
+            setPlaybackNote(firstTrack.previewUrl
+              ? 'Local catalog result found. Use the track preview to listen; Spotify playback is unavailable for this catalog item.'
+              : 'Local catalog result found. A playable preview is not available for this track.');
+            interpreterPlaybackFeedbackRef.current = firstTrack.previewUrl
+              ? 'I found a matching song in the local music catalog. A preview is available, but full Spotify playback is unavailable until Premium access is active.'
+              : 'I found a matching song in the local music catalog, but this track has no playable preview. Full Spotify playback will be available after Premium access is active.';
+          } else if (firstTrack.uri.startsWith('spotify:track:')) {
             const status = await fetchAuthStatus();
             if (status?.connected) {
               try {
@@ -392,14 +401,14 @@ export default function App() {
       switch (payload.action) {
         case 'play_search': {
           if (payload.query) {
-            const results = await runSearch(payload.query, true);
+            const results = await runSearch(payload.query, true, true);
             // Always reveal the search result area, including its error state.
             // Never leave a failed Spotify-only search hidden on the interpreter page.
             setActiveView('discover');
             if (results.length === 0) {
               return selectedLanguage.code === 'mr-IN'
-                ? 'Spotify ला या विनंतीशी जुळणारे प्ले करता येण्यासारखे गाणे सापडले नाही. कोणतेही गाणे सुरू झालेले नाही.'
-                : 'Spotify did not find a playable matching track. Nothing has started playing.';
+                ? 'स्थानिक संगीत कॅटलॉगमध्ये या विनंतीशी जुळणारे गाणे सापडले नाही. कोणतेही गाणे सुरू झालेले नाही.'
+                : 'No matching song was found in the local music catalog. Nothing has started playing.';
             }
             if (interpreterPlaybackFeedbackRef.current) {
               return interpreterPlaybackFeedbackRef.current;
