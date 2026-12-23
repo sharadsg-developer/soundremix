@@ -1,7 +1,10 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
+import { readFile } from 'node:fs/promises';
 import dotenv from 'dotenv';
-import express from 'express';
+import { App } from '@tinyhttp/app';
+import { json } from 'milliparsec';
+import sirv from 'sirv';
 import cookieParser from 'cookie-parser';
 import { GoogleGenAI } from '@google/genai';
 import { createServer as createViteServer } from 'vite';
@@ -49,9 +52,8 @@ const ai = new GoogleGenAI({
   httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
 });
 
-const app = express();
-app.set('trust proxy', 1);
-app.use(express.json({ limit: '12mb' }));
+const app = new App();
+app.use(json({ limit: '12mb' }));
 app.use(cookieParser());
 
 const BASE_COOKIE_OPTIONS = {
@@ -124,10 +126,7 @@ app.get(['/auth/callback', '/auth/callback/'], async (req, res) => {
   res.clearCookie(STATE_COOKIE_NAME, STATE_COOKIE_BASE);
 
   if (error || !code || !consumeOAuthState(state, stateNonce)) {
-    res
-      .status(400)
-      .type('html')
-      .send(renderOAuthCallbackHtml(false, error || 'Invalid or expired OAuth state'));
+    res.status(400).setHeader('Content-Type', 'text/html; charset=utf-8').send(renderOAuthCallbackHtml(false, error || 'Invalid or expired OAuth state'));
     return;
   }
 
@@ -162,8 +161,7 @@ app.get(['/auth/callback', '/auth/callback/'], async (req, res) => {
       throw new Error(tokenData.error_description || tokenData.error || 'Token exchange failed');
     }
 
-    const sessionId = crypto.randomBytes(32).toString('hex');
-    saveSessionEntry(sessionId, {
+    const sessionId = saveSessionEntry(crypto.randomBytes(32).toString('hex'), {
       accessToken: tokenData.access_token,
       refreshToken: tokenData.refresh_token,
       tokenExpiresAt: Date.now() + (tokenData.expires_in ?? 3600) * 1000,
@@ -173,13 +171,10 @@ app.get(['/auth/callback', '/auth/callback/'], async (req, res) => {
       ...BASE_COOKIE_OPTIONS,
       maxAge: 7 * 24 * 60 * 60 * 1000,
     });
-    res.type('html').send(renderOAuthCallbackHtml(true));
+    res.setHeader('Content-Type', 'text/html; charset=utf-8').send(renderOAuthCallbackHtml(true));
   } catch (err) {
     console.error('Spotify OAuth callback error:', err);
-    res
-      .status(500)
-      .type('html')
-      .send(renderOAuthCallbackHtml(false, 'Spotify token exchange failed'));
+    res.status(500).setHeader('Content-Type', 'text/html; charset=utf-8').send(renderOAuthCallbackHtml(false, 'Spotify token exchange failed'));
   }
 });
 
@@ -803,10 +798,7 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve('dist');
-    app.use(express.static(distPath));
-    app.get(/.*/, (_req, res) => {
-      res.sendFile(path.join(distPath, 'index.html'));
-    });
+    app.use(sirv(distPath, { single: true, dev: false }));
   }
 
   app.listen(port, '0.0.0.0', () => {
@@ -814,4 +806,8 @@ async function startServer() {
   });
 }
 
-startServer();
+if (process.env['VERCEL'] !== '1') {
+  startServer();
+}
+
+export default app;
