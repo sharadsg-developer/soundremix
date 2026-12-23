@@ -22,7 +22,7 @@ function getSecret(): Buffer {
 }
 
 export function getAppUrl(): string {
-  const raw = process.env['APP_URL'] || (process.env['VERCEL_URL'] ? `https://${process.env['VERCEL_URL']}` : 'http://localhost:3000');
+  const raw = process.env['APP_URL'] || ((process.env['VERCEL_PROJECT_PRODUCTION_URL'] || process.env['VERCEL_URL']) ? `https://${process.env['VERCEL_PROJECT_PRODUCTION_URL'] || process.env['VERCEL_URL']}` : 'http://localhost:3000');
   return raw.replace(/\/+$/, '');
 }
 
