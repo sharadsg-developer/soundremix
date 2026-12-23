@@ -323,18 +323,24 @@ app.get('/api/spotify/popular', async (req, res) => {
     return;
   }
   try {
-    const topData = await spotifyApiFetch<{ items?: any[] }>('/me/top/tracks?limit=24&time_range=short_term', token);
-    if (topData.items && topData.items.length >= 6) {
-      res.json({ source: 'your_top_tracks', provider: 'spotify', tracks: topData.items.map((t) => normalizeSpotifyTrack(t, 'Top Listening')) });
-      return;
-    }
-    const params = new URLSearchParams({ q: 'tag:hipster', type: 'track', limit: '24' });
+    // Use Spotify's public track search for the Popular page. The previous
+    // implementation called /me/top/tracks first; account-specific endpoint
+    // restrictions could fail the entire page before its fallback search ran.
+    const params = new URLSearchParams({ q: 'popular hits', type: 'track', limit: '40' });
     const data = await spotifyApiFetch<{ tracks?: { items?: any[] } }>(`/search?${params.toString()}`, token);
-    const tracks = (data.tracks?.items || []).filter((t) => t?.id).map((t) => normalizeSpotifyTrack(t, 'Popular Now')).sort((x, y) => y.popularity - x.popularity);
-    res.json({ source: 'spotify_popular', provider: 'spotify', tracks });
+    const tracks = (data.tracks?.items || [])
+      .filter((t) => t?.id)
+      .map((t) => normalizeSpotifyTrack(t, 'Popular on Spotify'))
+      .sort((x, y) => y.popularity - x.popularity);
+    res.json({ source: 'spotify_search', provider: 'spotify', tracks });
   } catch (err: any) {
     console.error('Spotify popular error:', err?.message || err);
-    res.status(502).json({ error: 'Spotify could not load popular tracks right now. Please try again.', tracks: [], provider: 'spotify' });
+    const status = typeof err?.status === 'number' ? err.status : 502;
+    res.status(status >= 400 && status <= 599 ? status : 502).json({
+      error: `Spotify could not load popular tracks (API error ${status}). Please check the Spotify connection and try again.`,
+      tracks: [],
+      provider: 'spotify',
+    });
   }
 });
 
