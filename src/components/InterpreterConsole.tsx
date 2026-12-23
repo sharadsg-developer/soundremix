@@ -330,6 +330,7 @@ export function InterpreterConsole({
       try {
         const resp = await fetch('/api/interpreter/command', {
           method: 'POST',
+          credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             transcript: cleaned,
@@ -461,6 +462,7 @@ export function InterpreterConsole({
             const audioBase64 = await blobToBase64(blob);
             const sttResp = await fetch('/api/elevenlabs/stt', {
               method: 'POST',
+              credentials: 'include',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
                 audioBase64,
@@ -546,6 +548,17 @@ export function InterpreterConsole({
             <RefreshCw className="h-3.5 w-3.5" />
           </button>
         </div>
+      </div>
+
+      <div className="flex items-center justify-between rounded-lg border border-[rgba(243,242,238,0.12)] bg-[#15171c] px-4 py-3">
+        <div className="flex items-center gap-2 text-sm">
+          <span className={authStatus?.connected ? 'h-2 w-2 rounded-full bg-emerald-400' : 'h-2 w-2 rounded-full bg-amber-400'} />
+          <span className="text-[#f3f2ee]">Spotify</span>
+          <span className="text-[#9b9a94]">{authStatus?.connected ? 'Connected — shared app session' : 'Not connected in this browser session'}</span>
+        </div>
+        {!authStatus?.connected && (
+          <span className="text-xs text-[#e2a45e]">Connect Spotify from the top navigation</span>
+        )}
       </div>
 
       {!authStatus?.elevenLabsConfigured && (
