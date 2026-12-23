@@ -255,10 +255,24 @@ export default function App() {
 
   const handleAuthChanged = useCallback(async () => {
     setSetupError(null);
-    const status = await fetchAuthStatus();
+
+    // The OAuth popup can close just before the browser exposes its new
+    // session cookie to the opener. Retry briefly instead of leaving the
+    // header stuck on "Connect Spotify" after a successful approval.
+    let status: AuthStatus | null = null;
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      status = await fetchAuthStatus();
+      if (status?.connected) break;
+      if (attempt < 7) {
+        await new Promise((resolve) => window.setTimeout(resolve, 500));
+      }
+    }
+
     loadPopular();
     if (status?.connected) {
       loadLibrary();
+    } else {
+      setSetupError('Spotify approval completed, but the session was not detected. Please try connecting again.');
     }
   }, [fetchAuthStatus, loadLibrary, loadPopular]);
 
