@@ -51,7 +51,7 @@ const ai = new GoogleGenAI({
 });
 
 const app = new App();
-app.use(json());
+app.use(json({ limit: '12mb' }));
 app.use((req: any, _res: any, next: (err?: any) => void) => {
   req.cookies = parseCookies(req.headers.cookie || '');
   next();
@@ -829,15 +829,14 @@ async function startServer() {
       appType: 'spa',
     });
     app.use(vite.middlewares as any);
-  } else {
-    const distPath = path.resolve('dist');
-    app.use(sirv(distPath, { single: true, dev: false }) as any);
   }
 
   app.listen(port, () => {
     console.log(`SoundBox server listening on http://0.0.0.0:${port}`);
   });
 }
+
+app.use(sirv(path.resolve('dist'), { single: true, dev: false }) as any);
 
 if (process.env['VERCEL'] !== '1') {
   startServer();
