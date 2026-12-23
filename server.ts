@@ -142,7 +142,7 @@ app.get('/api/auth/url', (_req, res) => {
   res.json({ url: `${SPOTIFY_AUTHORIZE_URL}?${params.toString()}` });
 });
 
-app.get(['/auth/callback', '/auth/callback/', '/api/auth/callback', '/api/auth/callback/'], async (req, res) => {
+const spotifyOAuthCallback = async (req: any, res: any) => {
   const error = typeof req.query['error'] === 'string' ? req.query['error'] : undefined;
   const code = typeof req.query['code'] === 'string' ? req.query['code'] : undefined;
   const state = typeof req.query['state'] === 'string' ? req.query['state'] : undefined;
@@ -201,7 +201,11 @@ app.get(['/auth/callback', '/auth/callback/', '/api/auth/callback', '/api/auth/c
     console.error('Spotify OAuth callback error:', err);
     res.status(500).setHeader('Content-Type', 'text/html; charset=utf-8').send(renderOAuthCallbackHtml(false, 'Spotify token exchange failed'));
   }
-});
+};
+app.get('/auth/callback', spotifyOAuthCallback);
+app.get('/auth/callback/', spotifyOAuthCallback);
+app.get('/api/auth/callback', spotifyOAuthCallback);
+app.get('/api/auth/callback/', spotifyOAuthCallback);
 
 app.get('/api/auth/status', async (req, res) => {
   const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
@@ -334,7 +338,7 @@ app.get('/api/spotify/search', async (req, res) => {
   if (isSpotifyConfigured() && !isSpotifyPremiumBlocked()) {
     try {
       const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
-      const { token } = await getBestSpotifyToken(sid);
+      const { token } = await getBestSpotifyToken(sid, (value) => setCookie(res, SESSION_COOKIE_NAME, value, { ...BASE_COOKIE_OPTIONS, maxAge: 7 * 24 * 60 * 60 * 1000 }));
       const params = new URLSearchParams({
         q,
         type: 'track,artist',
@@ -472,7 +476,7 @@ app.get('/api/spotify/popular', async (req, res) => {
 
 app.get('/api/spotify/library', async (req, res) => {
   const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
-  const userToken = await getUserAccessToken(sid);
+  const userToken = await getUserAccessToken(sid, (value) => setCookie(res, SESSION_COOKIE_NAME, value, { ...BASE_COOKIE_OPTIONS, maxAge: 7 * 24 * 60 * 60 * 1000 }));
   if (!userToken) {
     res.status(401).json({
       error: 'Connect your Spotify account to view your saved library.',
