@@ -2,7 +2,7 @@ import path from 'node:path';
 import dotenv from 'dotenv';
 import { App } from '@tinyhttp/app';
 import { json } from 'milliparsec';
-import { cookieParser } from '@tinyhttp/cookie-parser';
+import { parse as parseCookies } from '@tinyhttp/cookie';
 import { serialize } from '@tinyhttp/cookie';
 import sirv from 'sirv';
 import { GoogleGenAI } from '@google/genai';
@@ -51,8 +51,11 @@ const ai = new GoogleGenAI({
 });
 
 const app = new App();
-app.use(json({ limit: '12mb' }));
-app.use(cookieParser());
+app.use(json());
+app.use((req: any, _res: any, next: (err?: any) => void) => {
+  req.cookies = parseCookies(req.headers.cookie || '');
+  next();
+});
 
 const BASE_COOKIE_OPTIONS = {
   httpOnly: true,
