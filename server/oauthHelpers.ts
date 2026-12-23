@@ -1,14 +1,7 @@
 import crypto from 'node:crypto';
 
 const STATE_TTL_MS = 10 * 60 * 1000;
-const MAX_PENDING_STATES = 1000;
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-const MAX_SESSIONS = 5000;
-
-interface PendingStateEntry {
-  nonceHash: string;
-  expiresAt: number;
-}
 
 export interface SpotifySessionEntry {
   accessToken: string;
@@ -17,30 +10,25 @@ export interface SpotifySessionEntry {
   expiresAt: number;
 }
 
-const globalStore = globalThis as typeof globalThis & {
-  __soundBoxPendingStates?: Map<string, PendingStateEntry>;
-  __soundBoxSessions?: Map<string, SpotifySessionEntry>;
-};
-
-const pendingStates = (globalStore.__soundBoxPendingStates ??= new Map());
-const sessions = (globalStore.__soundBoxSessions ??= new Map());
-
 export const STATE_COOKIE_NAME = 'oauth_state_nonce';
 export const SESSION_COOKIE_NAME = 'oauth_session';
 
+function getSecret(): Buffer {
+  const secret = process.env['SESSION_SECRET'] || process.env['SPOTIFY_CLIENT_SECRET'];
+  if (!secret || secret.length < 32) {
+    throw new Error('SESSION_SECRET must be configured with at least 32 characters.');
+  }
+  return crypto.createHash('sha256').update(secret, 'utf8').digest();
+}
+
 export function getAppUrl(): string {
   const raw = process.env['APP_URL'] || 'http://localhost:3000';
-  return raw.replace(/\/+$/, '');
+  return raw.replace(/\\/+$/, '');
 }
 
 export function getRedirectUri(callbackPath = '/auth/callback'): string {
-  const explicit =
-    process.env['SPOTIFY_REDIRECT_URI']?.trim() ||
-    process.env['REDIRECT_URI']?.trim() ||
-    '';
-  if (explicit) {
-    return explicit.replace(/\/+$/, '');
-  }
+  const explicit = process.env['SPOTIFY_REDIRECT_URI']?.trim() || process.env['REDIRECT_URI']?.trim() || '';
+  if (explicit) return explicit.replace(/\\/+$/, '');
   return `${getAppUrl()}${callbackPath}`;
 }
 
@@ -53,8 +41,7 @@ export function isAllowedRequestOrigin(originHeader: string | undefined): boolea
   try {
     const reqOrigin = new URL(originHeader).origin;
     if (reqOrigin === getExpectedOrigin()) return true;
-    const redirectOrigin = new URL(getRedirectUri()).origin;
-    return reqOrigin === redirectOrigin;
+    return reqOrigin === new URL(getRedirectUri()).origin;
   } catch {
     return false;
   }
@@ -64,112 +51,65 @@ function sha256Hex(value: string): string {
   return crypto.createHash('sha256').update(value, 'utf8').digest('hex');
 }
 
-export function createOAuthState(): { state: string; nonce: string } {
-  const now = Date.now();
-  for (const [key, entry] of pendingStates.entries()) {
-    if (entry.expiresAt <= now) pendingStates.delete(key);
-  }
-  while (pendingStates.size >= MAX_PENDING_STATES) {
-    const oldestKey = pendingStates.keys().next().value;
-    if (!oldestKey) break;
-    pendingStates.delete(oldestKey);
-  }
-  const state = crypto.randomBytes(32).toString('hex');
-  const nonce = crypto.randomBytes(32).toString('hex');
-  pendingStates.set(state, {
-    nonceHash: sha256Hex(nonce),
-    expiresAt: now + STATE_TTL_MS,
-  });
-  return { state, nonce };
+function stateSignature(nonce: string): string {
+  return crypto.createHmac('sha256', getSecret()).update(nonce, 'utf8').digest('hex');
 }
 
-export function consumeOAuthState(
-  incomingState: string | undefined,
-  cookieNonce: string | undefined,
-): boolean {
-  if (!incomingState || !cookieNonce) return false;
-  const entry = pendingStates.get(incomingState);
-  if (!entry) return false;
-  pendingStates.delete(incomingState);
-  if (entry.expiresAt <= Date.now()) return false;
+export function createOAuthState(): { state: string; nonce: string } {
+  const nonce = crypto.randomBytes(32).toString('hex');
+  return { state: stateSignature(nonce), nonce };
+}
 
-  const expectedBuf = Buffer.from(entry.nonceHash, 'utf8');
-  const actualBuf = Buffer.from(sha256Hex(cookieNonce), 'utf8');
-  return (
-    expectedBuf.length === actualBuf.length &&
-    crypto.timingSafeEqual(expectedBuf, actualBuf)
-  );
+export function consumeOAuthState(incomingState: string | undefined, cookieNonce: string | undefined): boolean {
+  if (!incomingState || !cookieNonce) return false;
+  const expected = Buffer.from(stateSignature(cookieNonce), 'hex');
+  const actual = Buffer.from(incomingState, 'hex');
+  return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
 }
 
 export function saveSessionEntry(
-  sessionId: string,
+  _sessionId: string,
   entry: Omit<SpotifySessionEntry, 'expiresAt'>,
-): void {
+): string {
   const now = Date.now();
-  for (const [key, existing] of sessions.entries()) {
-    if (existing.expiresAt <= now) sessions.delete(key);
-  }
-  while (sessions.size >= MAX_SESSIONS) {
-    const oldestKey = sessions.keys().next().value;
-    if (!oldestKey) break;
-    sessions.delete(oldestKey);
-  }
-  sessions.set(sessionId, {
-    ...entry,
-    expiresAt: now + SESSION_TTL_MS,
-  });
+  const payload: SpotifySessionEntry = { ...entry, expiresAt: now + SESSION_TTL_MS };
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', getSecret(), iv);
+  const encrypted = Buffer.concat([cipher.update(JSON.stringify(payload), 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return Buffer.concat([iv, tag, encrypted]).toString('base64url');
 }
 
 export function getSessionEntry(sessionId: string | undefined): SpotifySessionEntry | null {
   if (!sessionId) return null;
-  const entry = sessions.get(sessionId);
-  if (!entry) return null;
-  if (entry.expiresAt <= Date.now()) {
-    sessions.delete(sessionId);
+  try {
+    const data = Buffer.from(sessionId, 'base64url');
+    if (data.length < 29) return null;
+    const iv = data.subarray(0, 12);
+    const tag = data.subarray(12, 28);
+    const encrypted = data.subarray(28);
+    const decipher = crypto.createDecipheriv('aes-256-gcm', getSecret(), iv);
+    decipher.setAuthTag(tag);
+    const decoded = Buffer.concat([decipher.update(encrypted), decipher.final()]).toString('utf8');
+    const entry = JSON.parse(decoded) as SpotifySessionEntry;
+    if (!entry.accessToken || entry.expiresAt <= Date.now()) return null;
+    return entry;
+  } catch {
     return null;
   }
-  return entry;
 }
 
-export function deleteSessionEntry(sessionId: string | undefined): void {
-  if (sessionId) sessions.delete(sessionId);
+export function deleteSessionEntry(_sessionId: string | undefined): void {
+  // Stateless encrypted cookies are invalidated by clearing the browser cookie.
 }
 
 export function renderOAuthCallbackHtml(success: boolean, errorMessage?: string): string {
-  const payload = success
-    ? { type: 'OAUTH_AUTH_SUCCESS' }
-    : { type: 'OAUTH_AUTH_ERROR', error: errorMessage || 'Authentication failed' };
+  const payload = success ? { type: 'OAUTH_AUTH_SUCCESS' } : { type: 'OAUTH_AUTH_ERROR', error: errorMessage || 'Authentication failed' };
   const safeJson = JSON.stringify(payload).replace(/</g, '\\u003c');
-  const statusText = success
-    ? 'Spotify connected. This window will close automatically.'
-    : 'Spotify connection failed. You can close this window and try again.';
-
+  const statusText = success ? 'Spotify connected. This window will close automatically.' : 'Spotify connection failed. You can close this window and try again.';
   return `<!doctype html>
-<html>
-  <head>
-    <meta charset="utf-8" />
-    <title>SoundBox Spotify Callback</title>
-    <style>
-      body { background: #0e0f12; color: #f3f2ee; font-family: system-ui, sans-serif; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; padding: 24px; text-align: center; }
-      p { color: #9b9a94; font-size: 14px; }
-    </style>
-  </head>
-  <body>
-    <script>
-      (function () {
-        var msg = ${safeJson};
-        if (window.opener) {
-          window.opener.postMessage(msg, window.location.origin);
-          window.close();
-        } else {
-          window.location.href = '/';
-        }
-      })();
-    </script>
-    <div>
-      <h2>${success ? 'Connected to Spotify' : 'Connection Error'}</h2>
-      <p>${statusText}</p>
-    </div>
-  </body>
-</html>`;
+<html><head><meta charset="utf-8" /><title>SoundBox Spotify Callback</title>
+<style>body{background:#0e0f12;color:#f3f2ee;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;text-align:center}p{color:#9b9a94;font-size:14px}</style></head>
+<body><script>(function(){var msg=${safeJson};if(window.opener){window.opener.postMessage(msg,window.location.origin);window.close()}else{window.location.href='/'}})();</script>
+<div><h2>${success ? 'Connected to Spotify' : 'Connection Error'}</h2><p>${statusText}</p></div></body></html>`;
 }
