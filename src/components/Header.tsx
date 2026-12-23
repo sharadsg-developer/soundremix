@@ -161,19 +161,19 @@ export function Header({
 
         {/* Zone 3: Single primary action */}
         <div className="relative shrink-0" ref={menuRef}>
-          {authStatus?.connected && authStatus.profile ? (
+          {authStatus?.connected ? (
             <>
               <button
                 type="button"
                 onClick={() => setMenuOpen((prev) => !prev)}
                 className="flex items-center gap-2.5 rounded-lg border border-[rgba(243,242,238,0.14)] bg-[#15171c] px-4 py-2 text-xs font-medium text-[#f3f2ee] hover:border-[rgba(243,242,238,0.28)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <span className="max-w-[140px] truncate">{authStatus.profile.displayName}</span>
+                <span className="max-w-[140px] truncate">{authStatus.profile?.displayName || 'Spotify connected'}</span>
               </button>
               {menuOpen && (
                 <div className="absolute right-0 mt-2 w-48 rounded-lg border border-[rgba(243,242,238,0.12)] bg-[#15171c] p-1.5 shadow-xl">
                   <div className="px-3 py-2 text-xs text-[#9b9a94] border-b border-[rgba(243,242,238,0.08)]">
-                    Spotify {authStatus.profile.product || 'account'}
+                    Spotify {authStatus.profile?.product || 'account'}
                   </div>
                   <button
                     type="button"
