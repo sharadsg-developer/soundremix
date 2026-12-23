@@ -397,7 +397,9 @@ export default function App() {
             // Never leave a failed Spotify-only search hidden on the interpreter page.
             setActiveView('discover');
             if (results.length === 0) {
-              return 'Spotify did not find a playable matching track. Nothing has started playing.';
+              return selectedLanguage.code === 'mr-IN'
+                ? 'Spotify ला या विनंतीशी जुळणारे प्ले करता येण्यासारखे गाणे सापडले नाही. कोणतेही गाणे सुरू झालेले नाही.'
+                : 'Spotify did not find a playable matching track. Nothing has started playing.';
             }
             if (interpreterPlaybackFeedbackRef.current) {
               return interpreterPlaybackFeedbackRef.current;
@@ -459,6 +461,7 @@ export default function App() {
       openGenre,
       popularTracks,
       runSearch,
+      selectedLanguage.code,
     ],
   );
 
