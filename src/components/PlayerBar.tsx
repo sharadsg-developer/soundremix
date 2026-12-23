@@ -65,7 +65,13 @@ export function PlayerBar({
       return;
     }
 
-    if (currentTrack.previewUrl) {
+    if (currentTrack.uri.startsWith('spotify:track:')) {
+      // Prefer the official Spotify player for full-track playback. Preview URLs
+      // are only 30-second samples and must not masquerade as the requested song.
+      audio.pause();
+      audio.removeAttribute('src');
+      setShowEmbed(true);
+    } else if (currentTrack.previewUrl) {
       audio.src = currentTrack.previewUrl;
       audio.load();
       setShowEmbed(false);
