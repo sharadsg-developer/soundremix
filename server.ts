@@ -51,7 +51,7 @@ const ai = new GoogleGenAI({
 });
 
 const app = new App();
-app.use(json());
+app.use(json({ limit: '12mb' }));
 app.use(cookieParser());
 
 const BASE_COOKIE_OPTIONS = {
