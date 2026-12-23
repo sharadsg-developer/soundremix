@@ -51,7 +51,7 @@ const ai = new GoogleGenAI({
 });
 
 const app = new App();
-app.use(json({ limit: '12mb' }));
+app.use(json());
 app.use(cookieParser());
 
 const BASE_COOKIE_OPTIONS = {
@@ -532,7 +532,7 @@ app.post('/api/spotify/playback/play', async (req, res) => {
   }
 
   const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
-  const userToken = await getUserAccessToken(sid);
+  const userToken = await getUserAccessToken(sid, (value) => setCookie(res, SESSION_COOKIE_NAME, value, { ...BASE_COOKIE_OPTIONS, maxAge: 7 * 24 * 60 * 60 * 1000 }));
   if (!userToken) {
     res.json({ mode: 'embed', reason: 'Not connected to Spotify account' });
     return;
