@@ -51,7 +51,7 @@ const ai = new GoogleGenAI({
 });
 
 const app = new App();
-app.use(json());
+app.use(json({ payloadLimit: 4 * 1024 * 1024 }));
 app.use((req: any, _res: any, next: (err?: any) => void) => {
   req.cookies = parseCookies(req.headers.cookie || '');
   next();
