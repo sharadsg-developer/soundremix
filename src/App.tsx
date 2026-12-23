@@ -223,9 +223,38 @@ export default function App() {
         setSearchTracks(tracks);
         setSearchArtists(data.artists || []);
         if (autoPlayFirst && tracks.length > 0) {
+          const firstTrack = tracks[0];
           setQueue(tracks);
-          setCurrentTrack(tracks[0]);
+          setCurrentTrack(firstTrack);
           setIsPlaying(true);
+          setPlaybackNote(null);
+
+          // Voice search must use the same Spotify Connect playback path as
+          // a manual track selection. Refresh auth first so a page reload or
+          // stale React state cannot silently skip the Spotify request.
+          if (firstTrack.uri.startsWith('spotify:track:')) {
+            const status = await fetchAuthStatus();
+            if (status?.connected) {
+              try {
+                const playResp = await fetch('/api/spotify/playback/play', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  credentials: 'include',
+                  body: JSON.stringify({ uri: firstTrack.uri }),
+                });
+                const playData = (await playResp.json()) as { mode?: string; reason?: string; error?: string };
+                if (!playResp.ok) {
+                  setPlaybackNote(playData.error || 'Spotify could not start playback.');
+                } else if (playData.reason) {
+                  setPlaybackNote(playData.reason);
+                }
+              } catch {
+                setPlaybackNote('Could not reach Spotify playback. Check your connection and active Spotify device.');
+              }
+            } else {
+              setPlaybackNote('Spotify is not connected in this browser session. Please reconnect Spotify.');
+            }
+          }
         }
         return tracks;
       } catch {
