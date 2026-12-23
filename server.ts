@@ -1,13 +1,13 @@
-import crypto from 'node:crypto';
 import path from 'node:path';
 import { readFile } from 'node:fs/promises';
 import dotenv from 'dotenv';
 import { App } from '@tinyhttp/app';
 import { json } from 'milliparsec';
+import { cookieParser } from '@tinyhttp/cookie-parser';
+import { serialize } from '@tinyhttp/cookie';
 import sirv from 'sirv';
 import cookieParser from 'cookie-parser';
 import { GoogleGenAI } from '@google/genai';
-import { createServer as createViteServer } from 'vite';
 import {
   SESSION_COOKIE_NAME,
   STATE_COOKIE_NAME,
@@ -53,7 +53,7 @@ const ai = new GoogleGenAI({
 });
 
 const app = new App();
-app.use(json({ limit: '12mb' }));
+app.use(json());
 app.use(cookieParser());
 
 const BASE_COOKIE_OPTIONS = {
@@ -69,6 +69,33 @@ const STATE_COOKIE_BASE = {
   sameSite: 'none' as const,
   path: '/auth/callback',
 };
+
+
+type CookieOptions = {
+  httpOnly?: boolean;
+  secure?: boolean;
+  sameSite?: 'none' | 'lax' | 'strict';
+  path?: string;
+  maxAge?: number;
+};
+
+function appendSetCookie(res: any, value: string): void {
+  const current = res.getHeader('Set-Cookie');
+  const values = current ? (Array.isArray(current) ? current : [String(current)]) : [];
+  res.setHeader('Set-Cookie', [...values, value]);
+}
+
+function setCookie(res: any, name: string, value: string, options: CookieOptions): void {
+  const { maxAge, ...attributes } = options;
+  appendSetCookie(res, serialize(name, value, {
+    ...attributes,
+    ...(maxAge === undefined ? {} : { maxAge: Math.floor(maxAge / 1000) }),
+  }));
+}
+
+function clearCookie(res: any, name: string, options: CookieOptions): void {
+  setCookie(res, name, '', { ...options, maxAge: 0 });
+}
 
 function isElevenLabsConfigured(): boolean {
   return Boolean(process.env['ELEVENLABS_API_KEY']);
@@ -100,7 +127,7 @@ app.get('/api/auth/url', (_req, res) => {
   }
 
   const { state, nonce } = createOAuthState();
-  res.cookie(STATE_COOKIE_NAME, nonce, {
+  setCookie(res, STATE_COOKIE_NAME, nonce, {
     ...STATE_COOKIE_BASE,
     maxAge: 10 * 60 * 1000,
   });
@@ -123,7 +150,7 @@ app.get(['/auth/callback', '/auth/callback/'], async (req, res) => {
   const state = typeof req.query['state'] === 'string' ? req.query['state'] : undefined;
   const stateNonce = req.cookies?.[STATE_COOKIE_NAME] as string | undefined;
 
-  res.clearCookie(STATE_COOKIE_NAME, STATE_COOKIE_BASE);
+  clearCookie(res, STATE_COOKIE_NAME, STATE_COOKIE_BASE);
 
   if (error || !code || !consumeOAuthState(state, stateNonce)) {
     res.status(400).setHeader('Content-Type', 'text/html; charset=utf-8').send(renderOAuthCallbackHtml(false, error || 'Invalid or expired OAuth state'));
@@ -161,13 +188,13 @@ app.get(['/auth/callback', '/auth/callback/'], async (req, res) => {
       throw new Error(tokenData.error_description || tokenData.error || 'Token exchange failed');
     }
 
-    const sessionId = saveSessionEntry(crypto.randomBytes(32).toString('hex'), {
+    const sessionCookie = saveSessionEntry('', {
       accessToken: tokenData.access_token,
       refreshToken: tokenData.refresh_token,
       tokenExpiresAt: Date.now() + (tokenData.expires_in ?? 3600) * 1000,
     });
 
-    res.cookie(SESSION_COOKIE_NAME, sessionId, {
+    setCookie(res, SESSION_COOKIE_NAME, sessionCookie, {
       ...BASE_COOKIE_OPTIONS,
       maxAge: 7 * 24 * 60 * 60 * 1000,
     });
@@ -220,7 +247,7 @@ app.post('/api/auth/logout', (req, res) => {
   }
   const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
   deleteSessionEntry(sid);
-  res.clearCookie(SESSION_COOKIE_NAME, BASE_COOKIE_OPTIONS);
+  clearCookie(res, SESSION_COOKIE_NAME, BASE_COOKIE_OPTIONS);
   res.json({ ok: true });
 });
 
@@ -791,6 +818,7 @@ Rules:
 async function startServer() {
   const port = Number(process.env['PORT'] || 3000);
   if (process.env['NODE_ENV'] !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
