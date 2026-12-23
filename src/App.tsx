@@ -203,7 +203,7 @@ export default function App() {
       setSearchError(null);
       try {
         const resp = await fetch(
-          `/api/spotify/search?q=${encodeURIComponent(q)}&limit=24`,
+          `/api/spotify/search?q=${encodeURIComponent(q)}&limit=24${autoPlayFirst ? '&spotifyOnly=1' : ''}`,
           { credentials: 'include' },
         );
         const data = (await resp.json()) as {
@@ -229,9 +229,8 @@ export default function App() {
           setIsPlaying(true);
           setPlaybackNote(null);
 
-          // Voice search must use the same Spotify Connect playback path as
-          // a manual track selection. Refresh auth first so a page reload or
-          // stale React state cannot silently skip the Spotify request.
+          // Interpreter requests must resolve to a real Spotify track, never an
+          // unrelated public-catalog preview. Refresh the session before playback.
           if (firstTrack.uri.startsWith('spotify:track:')) {
             const status = await fetchAuthStatus();
             if (status?.connected) {
@@ -254,6 +253,8 @@ export default function App() {
             } else {
               setPlaybackNote('Spotify is not connected in this browser session. Please reconnect Spotify.');
             }
+          } else if (autoPlayFirst) {
+            setPlaybackNote('Spotify did not return a playable Spotify track for this request. Please try the artist or song name again.');
           }
         }
         return tracks;
