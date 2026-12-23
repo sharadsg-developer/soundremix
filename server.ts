@@ -331,7 +331,16 @@ app.get('/api/spotify/search', async (req, res) => {
       }
       return;
     }
-    res.status(502).json({ error: 'Spotify search failed. Please try again.', tracks: [], artists: [], provider: 'spotify' });
+    const status = typeof err?.status === 'number' ? err.status : 502;
+    const providerMessage = String(err?.message || '')
+      .replace(/^Spotify API \\d+:\\s*/, '')
+      .slice(0, 500);
+    res.status(status >= 400 && status <= 599 ? status : 502).json({
+      error: `Spotify search failed (${status}): ${providerMessage || 'No provider details returned.'}`,
+      tracks: [],
+      artists: [],
+      provider: 'spotify',
+    });
   }
 });
 
