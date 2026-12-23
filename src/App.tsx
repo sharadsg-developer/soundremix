@@ -382,8 +382,11 @@ export default function App() {
         case 'play_search': {
           if (payload.query) {
             const results = await runSearch(payload.query, true);
-            if (results.length > 0) {
-              setActiveView('discover');
+            // Always reveal the search result area, including its error state.
+            // Never leave a failed Spotify-only search hidden on the interpreter page.
+            setActiveView('discover');
+            if (results.length === 0) {
+              return 'I could not retrieve any matching tracks from Spotify. Please check the search message on the Discover page; I have not substituted music from another service.';
             }
           }
           break;
