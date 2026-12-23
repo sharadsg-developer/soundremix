@@ -191,7 +191,7 @@ export default function App() {
   }, []);
 
   const runSearch = useCallback(
-    async (rawQuery: string, autoPlayFirst = false, allowCatalogFallback = false): Promise<Track[]> => {
+    async (rawQuery: string, autoPlayFirst = false): Promise<Track[]> => {
       const q = rawQuery.trim();
       if (!q) return [];
       if (autoPlayFirst) interpreterPlaybackFeedbackRef.current = null;
@@ -201,16 +201,19 @@ export default function App() {
       setSearchError(null);
       try {
         const resp = await fetch(
-          `/api/spotify/search?q=${encodeURIComponent(q)}&limit=24${allowCatalogFallback ? '&catalogFallback=1' : ''}`,
+          `/api/spotify/search?q=${encodeURIComponent(q)}&limit=24`,
           { credentials: 'include' },
         );
         const data = (await resp.json()) as {
           tracks?: Track[];
           artists?: ArtistItem[];
           error?: string;
+          provider?: string;
         };
         if (!resp.ok) {
-          setSearchError(data.error || 'Search failed.');
+          const message = data.error || 'Spotify search failed.';
+          setSearchError(message);
+          if (autoPlayFirst) interpreterPlaybackFeedbackRef.current = `I could not search Spotify right now: ${message}`;
           setSearchTracks([]);
           setSearchArtists([]);
           return [];
@@ -225,18 +228,7 @@ export default function App() {
           setIsPlaying(false);
           setPlaybackNote('Checking Spotify playback…');
 
-          // Public catalog results are a temporary interpreter fallback while
-          // Spotify app-owner Premium access is unavailable. Never send catalog
-          // identifiers to Spotify playback endpoints.
-          if (firstTrack.uri.startsWith('catalog:track:')) {
-            setIsPlaying(false);
-            setPlaybackNote(firstTrack.previewUrl
-              ? 'Local catalog result found. Use the track preview to listen; Spotify playback is unavailable for this catalog item.'
-              : 'Local catalog result found. A playable preview is not available for this track.');
-            interpreterPlaybackFeedbackRef.current = firstTrack.previewUrl
-              ? 'I found a matching song in the local music catalog. A preview is available, but full Spotify playback is unavailable until Premium access is active.'
-              : 'I found a matching song in the local music catalog, but this track has no playable preview. Full Spotify playback will be available after Premium access is active.';
-          } else if (firstTrack.uri.startsWith('spotify:track:')) {
+          if (firstTrack.uri.startsWith('spotify:track:')) {
             const status = await fetchAuthStatus();
             if (status?.connected) {
               try {
@@ -279,7 +271,8 @@ export default function App() {
         }
         return tracks;
       } catch {
-        setSearchError('Unable to search tracks right now.');
+        setSearchError('Unable to search Spotify right now.');
+        if (autoPlayFirst) interpreterPlaybackFeedbackRef.current = 'I could not reach Spotify to search for that song. Please try again.';
         return [];
       } finally {
         setLoadingSearch(false);
@@ -401,17 +394,17 @@ export default function App() {
       switch (payload.action) {
         case 'play_search': {
           if (payload.query) {
-            const results = await runSearch(payload.query, true, true);
+            const results = await runSearch(payload.query, true);
             // Always reveal the search result area, including its error state.
             // Never leave a failed Spotify-only search hidden on the interpreter page.
             setActiveView('discover');
-            if (results.length === 0) {
-              return selectedLanguage.code === 'mr-IN'
-                ? 'स्थानिक संगीत कॅटलॉगमध्ये या विनंतीशी जुळणारे गाणे सापडले नाही. कोणतेही गाणे सुरू झालेले नाही.'
-                : 'No matching song was found in the local music catalog. Nothing has started playing.';
-            }
             if (interpreterPlaybackFeedbackRef.current) {
               return interpreterPlaybackFeedbackRef.current;
+            }
+            if (results.length === 0) {
+              return selectedLanguage.code === 'mr-IN'
+                ? 'Spotify कॅटलॉगमध्ये या विनंतीशी जुळणारे गाणे सापडले नाही.'
+                : 'No matching song was found in Spotify’s catalog.';
             }
           }
           break;
