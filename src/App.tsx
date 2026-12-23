@@ -264,7 +264,7 @@ export default function App() {
         setLoadingSearch(false);
       }
     },
-    [],
+    [fetchAuthStatus],
   );
 
   useEffect(() => {
