@@ -19,13 +19,8 @@ import {
 } from './server/oauthHelpers.ts';
 import {
   CURATED_NICHE_GENRES,
-  fetchPublicCatalogTracks,
-  getBestSpotifyToken,
   getUserAccessToken,
   isSpotifyConfigured,
-  isSpotifyPremiumBlocked,
-  isSpotifyPremiumRequiredError,
-  markSpotifyPremiumBlocked,
   normalizeSpotifyTrack,
   spotifyApiFetch,
 } from './server/spotifyClient.ts';
@@ -266,63 +261,25 @@ app.get('/api/spotify/categories', async (_req, res) => {
 });
 
 app.get('/api/spotify/category/:id/tracks', async (req, res) => {
-  const categoryId = String(req.params['id'] || '').trim();
-  const category = CURATED_NICHE_GENRES.find((c) => c.id === categoryId);
+  const category = CURATED_NICHE_GENRES.find((c) => c.id === req.params['id']);
   if (!category) {
-    res.status(404).json({ error: 'Genre category not found.' });
+    res.status(404).json({ error: 'Genre not found.', tracks: [] });
     return;
   }
-
-  let spotifyNotice: string | undefined;
-
-  if (isSpotifyConfigured() && !isSpotifyPremiumBlocked()) {
-    try {
-      const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
-      const { token } = await getBestSpotifyToken(sid, (value) => setCookie(res, SESSION_COOKIE_NAME, value, { ...BASE_COOKIE_OPTIONS, maxAge: 7 * 24 * 60 * 60 * 1000 }));
-      const params = new URLSearchParams({
-        q: category.query,
-        type: 'track',
-        limit: '24',
-      });
-      const data = await spotifyApiFetch<{ tracks?: { items?: any[] } }>(
-        `/search?${params.toString()}`,
-        token,
-      );
-      const items = (data.tracks?.items || [])
-        .filter((t) => t && t.id)
-        .map((t) => normalizeSpotifyTrack(t, category.name));
-      res.json({ category, tracks: items, provider: 'spotify' });
-      return;
-    } catch (err: any) {
-      if (isSpotifyPremiumRequiredError(err)) {
-        markSpotifyPremiumBlocked();
-        spotifyNotice =
-          'Spotify requires an active Premium subscription on the app owner account. Showing playable live previews from the open catalog instead.';
-      } else {
-        console.warn('Spotify category tracks fallback:', err?.message || err);
-        spotifyNotice = 'Spotify temporarily unavailable. Showing playable live previews instead.';
-      }
-    }
-  } else if (isSpotifyPremiumBlocked()) {
-    spotifyNotice =
-      'Spotify requires an active Premium subscription on the app owner account. Showing playable live previews from the open catalog instead.';
+  const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
+  const token = await getUserAccessToken(sid, (value) => setCookie(res, SESSION_COOKIE_NAME, value, { ...BASE_COOKIE_OPTIONS, maxAge: 7 * 24 * 60 * 60 * 1000 }));
+  if (!token) {
+    res.status(401).json({ error: 'Connect Spotify from the top bar to browse Spotify tracks.', code: 'SPOTIFY_AUTH_REQUIRED', tracks: [] });
+    return;
   }
-
   try {
-    const { tracks } = await fetchPublicCatalogTracks(category.query, 24, category.name);
-    res.json({
-      category,
-      tracks,
-      provider: 'catalog',
-      spotifyPremiumRequired: isSpotifyPremiumBlocked(),
-      notice: spotifyNotice,
-    });
+    const params = new URLSearchParams({ q: category.query, type: 'track', limit: '24' });
+    const data = await spotifyApiFetch<{ tracks?: { items?: any[] } }>(`/search?${params.toString()}`, token);
+    const tracks = (data.tracks?.items || []).filter((t) => t?.id).map((t) => normalizeSpotifyTrack(t, category.name));
+    res.json({ category, tracks, provider: 'spotify' });
   } catch (err: any) {
-    res.status(502).json({
-      error: err?.message || 'Unable to load tracks for this genre.',
-      category,
-      tracks: [],
-    });
+    console.error('Spotify category tracks error:', err?.message || err);
+    res.status(502).json({ error: 'Spotify could not load this genre right now. Please try again.', tracks: [] });
   }
 });
 
@@ -330,161 +287,55 @@ app.get('/api/spotify/search', async (req, res) => {
   const q = typeof req.query['q'] === 'string' ? req.query['q'].trim() : '';
   const limitRaw = Number(req.query['limit'] || 24);
   const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(Math.floor(limitRaw), 1), 40) : 24;
-
   if (!q) {
-    res.json({ tracks: [], artists: [] });
+    res.json({ tracks: [], artists: [], provider: 'spotify' });
     return;
   }
-
-  const spotifyOnly = req.query['spotifyOnly'] === '1';
-  let spotifyNotice: string | undefined;
-
-  if (isSpotifyConfigured() && !isSpotifyPremiumBlocked()) {
-    try {
-      const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
-      const { token } = await getBestSpotifyToken(sid, (value) => setCookie(res, SESSION_COOKIE_NAME, value, { ...BASE_COOKIE_OPTIONS, maxAge: 7 * 24 * 60 * 60 * 1000 }));
-      const params = new URLSearchParams({
-        q,
-        type: 'track,artist',
-        limit: String(limit),
-      });
-      const data = await spotifyApiFetch<{
-        tracks?: { items?: any[] };
-        artists?: { items?: any[] };
-      }>(`/search?${params.toString()}`, token);
-
-      const tracks = (data.tracks?.items || [])
-        .filter((t) => t && t.id)
-        .map((t) => normalizeSpotifyTrack(t));
-      const artists = (data.artists?.items || []).slice(0, 6).map((a) => ({
-        id: a.id,
-        name: a.name,
-        genres: (a.genres || []).slice(0, 3),
-        image: a.images?.[0]?.url || null,
-        followers: a.followers?.total || 0,
-        spotifyUrl: a.external_urls?.spotify || `https://open.spotify.com/artist/${a.id}`,
-      }));
-
-      res.json({ query: q, tracks, artists, provider: 'spotify' });
-      return;
-    } catch (err: any) {
-      if (isSpotifyPremiumRequiredError(err)) {
-        markSpotifyPremiumBlocked();
-        spotifyNotice =
-          'Spotify requires an active Premium subscription on the app owner account. Showing playable live previews from the open catalog instead.';
-      } else {
-        console.warn('Spotify search fallback:', err?.message || err);
-        spotifyNotice = 'Spotify temporarily unavailable. Showing playable live previews instead.';
-      }
-    }
-  } else if (isSpotifyPremiumBlocked()) {
-    spotifyNotice =
-      'Spotify Web API search is temporarily blocked. Reconnect or try again later.';
-  }
-
-  if (spotifyOnly) {
-    res.status(503).json({
-      error: spotifyNotice || 'Spotify search is unavailable. The interpreter will not substitute tracks from another music service.',
-      tracks: [],
-      artists: [],
-      provider: 'spotify',
-    });
+  const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
+  const token = await getUserAccessToken(sid, (value) => setCookie(res, SESSION_COOKIE_NAME, value, { ...BASE_COOKIE_OPTIONS, maxAge: 7 * 24 * 60 * 60 * 1000 }));
+  if (!token) {
+    res.status(401).json({ error: 'Connect Spotify from the top bar to search Spotify tracks.', code: 'SPOTIFY_AUTH_REQUIRED', tracks: [], artists: [], provider: 'spotify' });
     return;
   }
-
   try {
-    const { tracks, artists } = await fetchPublicCatalogTracks(q, limit);
-    res.json({
-      query: q,
-      tracks,
-      artists,
-      provider: 'catalog',
-      spotifyPremiumRequired: isSpotifyPremiumBlocked(),
-      notice: spotifyNotice,
-    });
+    const params = new URLSearchParams({ q, type: 'track,artist', limit: String(limit) });
+    const data = await spotifyApiFetch<{ tracks?: { items?: any[] }; artists?: { items?: any[] } }>(`/search?${params.toString()}`, token);
+    const tracks = (data.tracks?.items || []).filter((t) => t?.id).map((t) => normalizeSpotifyTrack(t));
+    const artists = (data.artists?.items || []).slice(0, 6).map((artist) => ({
+      id: artist.id,
+      name: artist.name,
+      genres: (artist.genres || []).slice(0, 3),
+      image: artist.images?.[0]?.url || null,
+      followers: artist.followers?.total || 0,
+      spotifyUrl: artist.external_urls?.spotify || `https://open.spotify.com/artist/${artist.id}`,
+    }));
+    res.json({ query: q, tracks, artists, provider: 'spotify' });
   } catch (err: any) {
-    res.status(502).json({
-      error: err?.message || 'Track search failed.',
-      tracks: [],
-      artists: [],
-    });
+    console.error('Spotify search error:', err?.message || err);
+    res.status(502).json({ error: 'Spotify search failed. Please try again.', tracks: [], artists: [], provider: 'spotify' });
   }
 });
 
 app.get('/api/spotify/popular', async (req, res) => {
-  let spotifyNotice: string | undefined;
-
-  if (isSpotifyConfigured() && !isSpotifyPremiumBlocked()) {
-    try {
-      const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
-      const { token, isUser } = await getBestSpotifyToken(sid, (value) => setCookie(res, SESSION_COOKIE_NAME, value, { ...BASE_COOKIE_OPTIONS, maxAge: 7 * 24 * 60 * 60 * 1000 }));
-
-      if (isUser) {
-        try {
-          const topData = await spotifyApiFetch<{ items?: any[] }>(
-            '/me/top/tracks?limit=24&time_range=short_term',
-            token,
-          );
-          if (topData.items && topData.items.length >= 6) {
-            res.json({
-              source: 'your_top_tracks',
-              provider: 'spotify',
-              tracks: topData.items.map((t) => normalizeSpotifyTrack(t, 'Top Listening')),
-            });
-            return;
-          }
-        } catch (innerErr: any) {
-          if (isSpotifyPremiumRequiredError(innerErr)) {
-            throw innerErr;
-          }
-        }
-      }
-
-      const params = new URLSearchParams({
-        q: 'tag:hipster OR year:2025-2026',
-        type: 'track',
-        limit: '24',
-      });
-      const data = await spotifyApiFetch<{ tracks?: { items?: any[] } }>(
-        `/search?${params.toString()}`,
-        token,
-      );
-      const items = (data.tracks?.items || [])
-        .filter((t) => t && t.id)
-        .map((t) => normalizeSpotifyTrack(t, 'Popular Now'))
-        .sort((a, b) => b.popularity - a.popularity);
-
-      res.json({ source: 'spotify_popular', provider: 'spotify', tracks: items });
-      return;
-    } catch (err: any) {
-      if (isSpotifyPremiumRequiredError(err)) {
-        markSpotifyPremiumBlocked();
-        spotifyNotice =
-          'Spotify requires an active Premium subscription on the app owner account. Showing playable live previews from the open catalog instead.';
-      } else {
-        console.warn('Spotify popular fallback:', err?.message || err);
-        spotifyNotice = 'Spotify temporarily unavailable. Showing playable live previews instead.';
-      }
-    }
-  } else if (isSpotifyPremiumBlocked()) {
-    spotifyNotice =
-      'Spotify requires an active Premium subscription on the app owner account. Showing playable live previews from the open catalog instead.';
+  const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
+  const token = await getUserAccessToken(sid, (value) => setCookie(res, SESSION_COOKIE_NAME, value, { ...BASE_COOKIE_OPTIONS, maxAge: 7 * 24 * 60 * 60 * 1000 }));
+  if (!token) {
+    res.status(401).json({ error: 'Connect Spotify from the top bar to load Spotify tracks.', code: 'SPOTIFY_AUTH_REQUIRED', tracks: [], provider: 'spotify' });
+    return;
   }
-
   try {
-    const { tracks } = await fetchPublicCatalogTracks('indie folk top hits 2025', 24, 'Popular Now');
-    res.json({
-      source: 'catalog_popular',
-      provider: 'catalog',
-      spotifyPremiumRequired: isSpotifyPremiumBlocked(),
-      notice: spotifyNotice,
-      tracks,
-    });
+    const topData = await spotifyApiFetch<{ items?: any[] }>('/me/top/tracks?limit=24&time_range=short_term', token);
+    if (topData.items && topData.items.length >= 6) {
+      res.json({ source: 'your_top_tracks', provider: 'spotify', tracks: topData.items.map((t) => normalizeSpotifyTrack(t, 'Top Listening')) });
+      return;
+    }
+    const params = new URLSearchParams({ q: 'tag:hipster', type: 'track', limit: '24' });
+    const data = await spotifyApiFetch<{ tracks?: { items?: any[] } }>(`/search?${params.toString()}`, token);
+    const tracks = (data.tracks?.items || []).filter((t) => t?.id).map((t) => normalizeSpotifyTrack(t, 'Popular Now')).sort((x, y) => y.popularity - x.popularity);
+    res.json({ source: 'spotify_popular', provider: 'spotify', tracks });
   } catch (err: any) {
-    res.status(502).json({
-      error: err?.message || 'Unable to load popular tracks.',
-      tracks: [],
-    });
+    console.error('Spotify popular error:', err?.message || err);
+    res.status(502).json({ error: 'Spotify could not load popular tracks right now. Please try again.', tracks: [], provider: 'spotify' });
   }
 });
 
