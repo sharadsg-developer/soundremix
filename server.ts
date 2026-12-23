@@ -273,7 +273,6 @@ app.get('/api/spotify/category/:id/tracks', async (req, res) => {
     return;
   }
 
-  const spotifyOnly = req.query['spotifyOnly'] === '1';
   let spotifyNotice: string | undefined;
 
   if (isSpotifyConfigured() && !isSpotifyPremiumBlocked()) {
@@ -337,6 +336,7 @@ app.get('/api/spotify/search', async (req, res) => {
     return;
   }
 
+  const spotifyOnly = req.query['spotifyOnly'] === '1';
   let spotifyNotice: string | undefined;
 
   if (isSpotifyConfigured() && !isSpotifyPremiumBlocked()) {
