@@ -40,7 +40,7 @@ interface InterpreterConsoleProps {
   selectedLanguage: LocalLanguage;
   onLanguageChange: (lang: LocalLanguage) => void;
   currentTrack: Track | null;
-  onExecuteAction: (payload: InterpreterActionPayload) => Promise<void> | void;
+  onExecuteAction: (payload: InterpreterActionPayload) => Promise<string | void> | string | void;
   onAudioOutputChange: (deviceId: string, label: string | null) => void;
   history: InterpreterTurn[];
   onAddTurn: (turn: InterpreterTurn) => void;
@@ -346,8 +346,9 @@ export function InterpreterConsole({
           throw new Error(data.error || 'Could not interpret instruction.');
         }
 
-        await onExecuteAction(data);
-        const voiceEngine = await speakResponse(data.responseText);
+        const actionFeedback = await onExecuteAction(data);
+        const finalResponseText = actionFeedback || data.responseText;
+        const voiceEngine = await speakResponse(finalResponseText);
 
         onAddTurn({
           id: `${Date.now()}`,
@@ -357,8 +358,8 @@ export function InterpreterConsole({
           action: data.action,
           query: data.query,
           categoryId: data.categoryId,
-          responseText: data.responseText,
-          englishTranslation: data.englishTranslation,
+          responseText: finalResponseText,
+          englishTranslation: actionFeedback ? 'Spotify did not return matching tracks; see the Discover page for the search error.' : data.englishTranslation,
           voiceEngine,
         });
       } catch (err: any) {
