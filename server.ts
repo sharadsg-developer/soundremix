@@ -22,6 +22,7 @@ import {
   getUserAccessToken,
   isSpotifyConfigured,
   normalizeSpotifyTrack,
+  fetchPublicCatalogTracks,
   spotifyApiFetch,
 } from './server/spotifyClient.ts';
 
@@ -290,9 +291,21 @@ app.get('/api/spotify/search', async (req, res) => {
     res.json({ tracks: [], artists: [], provider: 'spotify' });
     return;
   }
+  const allowCatalogFallback = req.query['catalogFallback'] === '1';
+  const searchLocalCatalog = async () => {
+    const catalog = await fetchPublicCatalogTracks(q, limit);
+    res.json({ query: q, tracks: catalog.tracks, artists: catalog.artists, provider: 'catalog' });
+  };
   const sid = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
   const token = await getUserAccessToken(sid, (value) => setCookie(res, SESSION_COOKIE_NAME, value, { ...BASE_COOKIE_OPTIONS, maxAge: 7 * 24 * 60 * 60 * 1000 }));
   if (!token) {
+    if (allowCatalogFallback) {
+      try { await searchLocalCatalog(); } catch (err: any) {
+        console.error('Local catalog search error:', err?.message || err);
+        res.status(502).json({ error: 'Local music catalog search failed. Please try again.', tracks: [], artists: [], provider: 'catalog' });
+      }
+      return;
+    }
     res.status(401).json({ error: 'Connect Spotify from the top bar to search Spotify tracks.', code: 'SPOTIFY_AUTH_REQUIRED', tracks: [], artists: [], provider: 'spotify' });
     return;
   }
@@ -311,6 +324,13 @@ app.get('/api/spotify/search', async (req, res) => {
     res.json({ query: q, tracks, artists, provider: 'spotify' });
   } catch (err: any) {
     console.error('Spotify search error:', err?.message || err);
+    if (allowCatalogFallback) {
+      try { await searchLocalCatalog(); } catch (catalogErr: any) {
+        console.error('Local catalog fallback error:', catalogErr?.message || catalogErr);
+        res.status(502).json({ error: 'Spotify and local catalog search are unavailable right now.', tracks: [], artists: [], provider: 'catalog' });
+      }
+      return;
+    }
     res.status(502).json({ error: 'Spotify search failed. Please try again.', tracks: [], artists: [], provider: 'spotify' });
   }
 });
